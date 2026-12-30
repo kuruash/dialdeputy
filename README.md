@@ -1,79 +1,36 @@
 # DialDeputy
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-in_development-orange)
-![Python](https://img.shields.io/badge/Python-3.12+-blue)
-![Twilio](https://img.shields.io/badge/Twilio-ConversationRelay-red)
+**Under development** for the Twilio Voice AI Hackathon 2026–2027.
 
-**One call. Consider it handled.**
+DialDeputy is a planned real-time voice AI assistant written in Go. Its goal
+is to let callers compare options across businesses in a single phone call.
 
-DialDeputy is an open-source AI voice concierge that helps people
-delegate everyday tasks through a single phone call.
+Many businesses only confirm prices and availability by phone. Finding a
+meal within a budget and pickup window can mean calling several restaurants,
+taking notes and starting over when plans change.
 
-## The Problem
+## Planned first demo
 
-Everyday tasks often require searching multiple websites, calling
-businesses, checking availability, comparing prices, and coordinating
-with different people.
+A caller would ask DialDeputy to check pickup prices at two consenting test
+restaurants. The caller could lower the budget mid-call and hear which
+quotes still qualify. DialDeputy would read back the exact terms and ask
+for explicit approval before placing a simulated order. No real purchases
+or charges are planned for the demo.
 
-Many businesses still rely on phone calls and have no public APIs
-or online booking systems.
+## Planned technology stack
 
-## The Solution
+| Area | Technology |
+| --- | --- |
+| Gateway and background worker | Go standard library, including `net/http` |
+| Voice and messaging | Twilio Programmable Voice, ConversationRelay and secure WebSockets via `coder/websocket` |
+| AI orchestration | CloudWeGo Eino with OpenAI GPT-5.4 mini |
+| Task state and job queue | PostgreSQL via `pgx` |
+| Development and hosting | Docker Compose locally and Render for deployment |
+| Observability | OpenTelemetry and Go's `log/slog` |
 
-DialDeputy is designed to handle these interactions on your behalf.
+## Project documents
 
-Call a single phone number, explain what you need, and let your
-personal AI assistant coordinate the rest.
+- [System architecture](docs/architecture.md) explains the design, trade-offs and safety boundaries.
+- [Build checklist](docs/build-checklist.md) outlines the milestones and how to verify each one.
 
-## Example
-
-> Find me chicken biryani under $20 within five miles that I can
-> pick up in the next 30 minutes.
-
-DialDeputy will:
-
-1. Understand your requirements.
-2. Discover relevant nearby businesses.
-3. Contact participating businesses.
-4. Collect pricing and availability.
-5. Compare the available options.
-6. Request your confirmation.
-7. Complete the approved order.
-8. Send an SMS confirmation.
-
-## Planned Features
-
-- Real-time conversational voice interactions
-- Customizable voices and personalities
-- Intelligent task decomposition
-- Concurrent outbound phone calls
-- Business discovery and comparison
-- Human-in-the-loop confirmations
-- Interruption handling
-- Failure recovery and retry mechanisms
-- Cross-call context management
-- SMS notifications
-
-## Proposed Technology Stack
-
-| Component | Technology |
-|-----------|------------|
-| Backend | Python, FastAPI |
-| Voice Infrastructure | Twilio ConversationRelay |
-| Telephony | Twilio Programmable Voice |
-| Communication | WebSockets |
-| Database | PostgreSQL |
-| Session Management | Redis |
-| AI | LLM provider adapters |
-| Deployment | Docker |
-
-## Project Status
-
-Under active development.
-
-Built for the Twilio Voice AI Hackathon 2026–2027.
-
-## License
-
-Apache License 2.0
+Licensed under the [Apache License 2.0](LICENSE).
