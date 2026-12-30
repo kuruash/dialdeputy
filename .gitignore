@@ -56,3 +56,4 @@ temp/
 # Keep local planning documents private while tracking the structure guide.
 docs/*
 !/docs/project-structure.md
+!docs/operations.md
