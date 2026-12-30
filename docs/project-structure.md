@@ -5,6 +5,7 @@ The Stage 02 HTTP gateway uses only the Go standard library.
 
 | Path | Responsibility |
 | --- | --- |
+| [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Runs formatting, vet, unit tests, race detection, compilation and a Docker build on pull requests and pushes to `main`. |
 | [Dockerfile](../Dockerfile) | Builds the gateway with Go and runs the compiled binary as a non-root user on Alpine Linux. |
 | [.dockerignore](../.dockerignore) | Limits build inputs to `go.mod` and non-test Go sources under `cmd/` and `internal/`. |
 | `cmd/` | Groups executable programs, each in its own directory. |
