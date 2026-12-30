@@ -17,12 +17,45 @@ With Go 1.26.5 or later installed, run this command from the repository root.
 go run ./cmd/gateway
 ```
 
-The Stage 01 gateway prints `DialDeputy gateway started` and exits.
-It does not listen on a port or require credentials. The settings in
-[`.env.example`](.env.example) are placeholders for later stages.
+The gateway listens on all interfaces and runs until you press Ctrl+C.
+In a second terminal, check readiness.
 
-Run `go test ./...` to check the startup message and `go build ./...` to
-verify that all packages compile.
+```sh
+curl -i http://localhost:8080/health/ready
+```
+
+Expect HTTP 200, `Content-Type: application/json` and `{"status":"ready"}`.
+Only GET is supported. Other methods return HTTP 405. This check only
+confirms that the gateway can serve HTTP requests.
+
+The gateway reads `PORT` from the process environment. It defaults to 8080
+when unset and rejects empty values or anything outside the decimal range
+1–65535. It does not load `.env` files or require credentials.
+To use a different port, stop the first process and run
+`PORT=18080 go run ./cmd/gateway`. Use port 18080 in the curl command too.
+
+## Run the gateway with Docker
+
+With Docker running and port 8080 free, run these commands from the repository root.
+
+```sh
+docker build -t dialdeputy-gateway:local .
+docker run -d --rm --name dialdeputy-gateway -p 127.0.0.1:8080:8080 dialdeputy-gateway:local
+docker exec dialdeputy-gateway wget -qO- http://127.0.0.1:8080/health/ready
+```
+
+The last command checks readiness inside the container. Expect
+`{"status":"ready"}`. To stop and remove the container, run
+`docker stop dialdeputy-gateway`.
+
+## Check the code
+
+```sh
+go vet ./...
+go build ./...
+go test ./...
+go test -race ./...
+```
 
 ## Planned first demo
 
