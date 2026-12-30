@@ -1,0 +1,6 @@
+# Only send the module definition and Go sources to the builder.
+**
+!go.mod
+!cmd/**/*.go
+!internal/**/*.go
+**/*_test.go
