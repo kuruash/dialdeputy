@@ -53,6 +53,6 @@ temp/
 *.aof
 .DS_Store
 
-
-# temporary folders
-docs/
+# Keep local planning documents private while tracking the structure guide.
+docs/*
+!/docs/project-structure.md

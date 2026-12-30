@@ -33,6 +33,8 @@ These instructions apply throughout the repository.
   Describe each one's purpose, responsibilities and important relationships.
 - Add a directory README only when a component needs substantial independent
   documentation.
+- Keep updating the documentation whereever there are code changes and also 
+  build-checklist if we completed it update it with checkmarks.
 
 ## Secrets and caller privacy
 
