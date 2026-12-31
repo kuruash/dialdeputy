@@ -78,8 +78,7 @@ The gateway ignores forwarded host and protocol headers.
 
 A valid request returns HTTP 200 with TwiML that instructs Twilio to
 connect to `wss://gateway.example.com/twilio/relay` and play a welcome
-greeting. The WebSocket handler is still pending, so a live conversation
-cannot start yet.
+greeting. The gateway handles the WebSocket upgrade on that path.
 
 Run `go test -v ./internal/voice -run TestVoiceWebhook` to exercise the signed
 request and rejection cases locally without contacting Twilio. With the
@@ -92,6 +91,26 @@ curl -i -d 'CallSid=synthetic' http://localhost:8080/twilio/voice
 Expect 403 with voice settings or 503 without them. Other methods return
 405. For requests with a signature header, malformed or duplicate form
 fields return 400 and bodies over 64 KiB return 413.
+
+### ConversationRelay
+
+The gateway checks the signature on `GET /twilio/relay` before upgrading.
+Missing or invalid signatures return 403. Without voice settings, the route
+returns 503 and readiness remains available.
+
+Each socket must send a setup message with the configured account SID and
+unique active call and session IDs. Each nonblank final prompt receives
+`{"type":"text","token":"I heard you.","last":true}`. Partial prompts get
+no reply. An interrupt discards queued replies for the interrupted turn.
+
+Run a local simulation with synthetic events and no credentials:
+
+```sh
+go test -v ./internal/voice -run 'TestSignedVoiceToRelay|TestRelay'
+```
+
+Expect `PASS`. The tests exercise the signed webhook, TwiML and local
+WebSocket clients. They do not verify speech playback or Render routing.
 
 ## Run the gateway with Docker
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kuruash/dialdeputy/internal/config"
+	"github.com/kuruash/dialdeputy/internal/voice"
 )
 
 func TestRunRejectsInvalidPort(t *testing.T) {
@@ -16,7 +17,8 @@ func TestRunRejectsInvalidPort(t *testing.T) {
 }
 
 func TestRoutesWithoutVoiceConfig(t *testing.T) {
-	handler := routes(config.Config{})
+	cfg := config.Config{}
+	handler := routes(cfg, voice.NewRelay(cfg))
 	for _, tc := range []struct {
 		method, path string
 		want         int
@@ -24,7 +26,7 @@ func TestRoutesWithoutVoiceConfig(t *testing.T) {
 		{"GET", "/health/ready", 200},
 		{"POST", "/twilio/voice", 503},
 		{"GET", "/twilio/voice", 405},
-		{"GET", "/twilio/relay", 404},
+		{"GET", "/twilio/relay", 503},
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))

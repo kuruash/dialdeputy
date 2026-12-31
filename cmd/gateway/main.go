@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -22,10 +23,11 @@ func main() {
 	}
 }
 
-func routes(cfg config.Config) http.Handler {
+func routes(cfg config.Config, relay *voice.Relay) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health/ready", voice.Ready)
 	mux.Handle("/twilio/voice", voice.NewVoiceWebhook(cfg))
+	mux.Handle("/twilio/relay", relay)
 	return mux
 }
 
@@ -35,9 +37,10 @@ func run() error {
 		return err
 	}
 
+	relay := voice.NewRelay(cfg)
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           routes(cfg),
+		Handler:           routes(cfg, relay),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -65,9 +68,8 @@ func run() error {
 		slog.Info("shutting down gateway")
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := server.Shutdown(timeout); err != nil {
-			return fmt.Errorf("shutdown: %w", err)
-		}
-		return nil
+		httpDone := make(chan error, 1)
+		go func() { httpDone <- server.Shutdown(timeout) }()
+		return errors.Join(relay.Shutdown(timeout), <-httpDone)
 	}
 }

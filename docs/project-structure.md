@@ -10,7 +10,7 @@ The gateway uses the official Twilio Go SDK for signature validation.
 | [Dockerfile](../Dockerfile) | Builds the gateway with Go and runs the compiled binary as a non-root user on Alpine Linux. |
 | [.dockerignore](../.dockerignore) | Limits build inputs to `go.mod`, `go.sum` and non-test Go sources under `cmd/` and `internal/`. |
 | `cmd/` | Groups executable programs, each in its own directory. |
-| [cmd/gateway/main.go](../cmd/gateway/main.go) | Loads gateway configuration, routes readiness and incoming voice requests to the voice package and manages HTTP startup and shutdown. |
+| [cmd/gateway/main.go](../cmd/gateway/main.go) | Loads gateway configuration, routes readiness and incoming voice requests to the voice package and coordinates HTTP and WebSocket shutdown. |
 | [cmd/gateway/main_test.go](../cmd/gateway/main_test.go) | Checks startup errors and routing without voice configuration. |
 | `internal/` | Holds Go packages for use within DialDeputy. |
 | [internal/config/config.go](../internal/config/config.go) | Reads the process environment, validates the gateway port and checks optional voice settings before startup. |
@@ -19,6 +19,8 @@ The gateway uses the official Twilio Go SDK for signature validation.
 | [internal/voice/health_test.go](../internal/voice/health_test.go) | Checks status, headers, JSON and rejected methods using `httptest`. |
 | [internal/voice/webhooks.go](../internal/voice/webhooks.go) | Validates signed form requests and encodes ConversationRelay TwiML using the configured public host. |
 | [internal/voice/webhooks_test.go](../internal/voice/webhooks_test.go) | Signs synthetic requests locally and checks proxy handling, errors and XML output. |
+| [internal/voice/relay.go](../internal/voice/relay.go) | Authenticates upgrades, manages per-call sessions with coder/websocket, and sends interruptible fixed replies. |
+| [internal/voice/relay_test.go](../internal/voice/relay_test.go) | Exercises the signed webhook-to-relay flow, isolation, error handling, interruption and shutdown using local sockets. |
 | `docs/` | Holds this guide, the [system architecture](architecture.md) and the [build checklist](build-checklist.md). |
 | [.env.example](../.env.example) | Lists the local port, optional voice settings and placeholders for later stages. |
 
