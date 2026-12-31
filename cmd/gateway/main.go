@@ -2,17 +2,16 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/kuruash/dialdeputy/internal/config"
 	"github.com/kuruash/dialdeputy/internal/voice"
 )
 
@@ -23,29 +22,22 @@ func main() {
 	}
 }
 
-func portFromEnv() (int, error) {
-	value, set := os.LookupEnv("PORT")
-	if !set {
-		return 8080, nil
-	}
-	port, err := strconv.ParseUint(value, 10, 16)
-	if err != nil || port == 0 {
-		return 0, errors.New("PORT must be a decimal integer from 1 to 65535")
-	}
-	return int(port), nil
+func routes(cfg config.Config) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health/ready", voice.Ready)
+	mux.Handle("/twilio/voice", voice.NewVoiceWebhook(cfg))
+	return mux
 }
 
 func run() error {
-	port, err := portFromEnv()
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health/ready", voice.Ready)
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", port),
-		Handler:           mux,
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           routes(cfg),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

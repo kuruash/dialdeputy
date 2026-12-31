@@ -1,21 +1,26 @@
 # DialDeputy project structure
 
 The repository root contains a single Go module defined in [go.mod](../go.mod).
-The Stage 02 HTTP gateway uses only the Go standard library.
+The gateway uses the official Twilio Go SDK for signature validation.
+[go.sum](../go.sum) records dependency checksums.
 
 | Path | Responsibility |
 | --- | --- |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | Runs formatting, vet, unit tests, race detection, compilation and a Docker build on pull requests and pushes to `main`. |
 | [Dockerfile](../Dockerfile) | Builds the gateway with Go and runs the compiled binary as a non-root user on Alpine Linux. |
-| [.dockerignore](../.dockerignore) | Limits build inputs to `go.mod` and non-test Go sources under `cmd/` and `internal/`. |
+| [.dockerignore](../.dockerignore) | Limits build inputs to `go.mod`, `go.sum` and non-test Go sources under `cmd/` and `internal/`. |
 | `cmd/` | Groups executable programs, each in its own directory. |
-| [cmd/gateway/main.go](../cmd/gateway/main.go) | Validates `PORT`, routes readiness requests to the voice package and manages HTTP startup and shutdown. |
-| [cmd/gateway/main_test.go](../cmd/gateway/main_test.go) | Checks the default port, custom ports and invalid settings. |
+| [cmd/gateway/main.go](../cmd/gateway/main.go) | Loads gateway configuration, routes readiness and incoming voice requests to the voice package and manages HTTP startup and shutdown. |
+| [cmd/gateway/main_test.go](../cmd/gateway/main_test.go) | Checks startup errors and routing without voice configuration. |
 | `internal/` | Holds Go packages for use within DialDeputy. |
+| [internal/config/config.go](../internal/config/config.go) | Reads the process environment, validates the gateway port and checks optional voice settings before startup. |
+| [internal/config/config_test.go](../internal/config/config_test.go) | Tests port defaults and limits, missing settings, synthetic voice configuration and safe errors. |
 | [internal/voice/health.go](../internal/voice/health.go) | Defines the voice gateway's GET-only readiness handler. It has no external service dependencies. |
 | [internal/voice/health_test.go](../internal/voice/health_test.go) | Checks status, headers, JSON and rejected methods using `httptest`. |
+| [internal/voice/webhooks.go](../internal/voice/webhooks.go) | Validates signed form requests and encodes ConversationRelay TwiML using the configured public host. |
+| [internal/voice/webhooks_test.go](../internal/voice/webhooks_test.go) | Signs synthetic requests locally and checks proxy handling, errors and XML output. |
 | `docs/` | Holds this guide, the [system architecture](architecture.md) and the [build checklist](build-checklist.md). |
-| [.env.example](../.env.example) | Shows an example port and placeholders for future settings. The gateway reads only `PORT` from the process environment. |
+| [.env.example](../.env.example) | Lists the local port, optional voice settings and placeholders for later stages. |
 
 See the [README](../README.md) for local run instructions and the build
 checklist for the planned layout as new packages are introduced.
