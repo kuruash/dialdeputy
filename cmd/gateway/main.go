@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/kuruash/dialdeputy/internal/config"
 	"github.com/kuruash/dialdeputy/internal/voice"
 )
 
@@ -23,29 +23,24 @@ func main() {
 	}
 }
 
-func portFromEnv() (int, error) {
-	value, set := os.LookupEnv("PORT")
-	if !set {
-		return 8080, nil
-	}
-	port, err := strconv.ParseUint(value, 10, 16)
-	if err != nil || port == 0 {
-		return 0, errors.New("PORT must be a decimal integer from 1 to 65535")
-	}
-	return int(port), nil
+func routes(cfg config.Config, relay *voice.Relay) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health/ready", voice.Ready)
+	mux.Handle("/twilio/voice", voice.NewVoiceWebhook(cfg))
+	mux.Handle("/twilio/relay", relay)
+	return mux
 }
 
 func run() error {
-	port, err := portFromEnv()
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health/ready", voice.Ready)
+	relay := voice.NewRelay(cfg)
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", port),
-		Handler:           mux,
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           routes(cfg, relay),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -73,9 +68,8 @@ func run() error {
 		slog.Info("shutting down gateway")
 		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := server.Shutdown(timeout); err != nil {
-			return fmt.Errorf("shutdown: %w", err)
-		}
-		return nil
+		httpDone := make(chan error, 1)
+		go func() { httpDone <- server.Shutdown(timeout) }()
+		return errors.Join(relay.Shutdown(timeout), <-httpDone)
 	}
 }

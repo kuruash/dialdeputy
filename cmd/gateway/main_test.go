@@ -1,34 +1,37 @@
 package main
 
 import (
-	"os"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/kuruash/dialdeputy/internal/config"
+	"github.com/kuruash/dialdeputy/internal/voice"
 )
 
-func TestDefaultPort(t *testing.T) {
-	t.Setenv("PORT", "") // Restore the original environment after the test.
-	if err := os.Unsetenv("PORT"); err != nil {
-		t.Fatal(err)
-	}
-	if port, err := portFromEnv(); err != nil || port != 8080 {
-		t.Fatalf("got (%d, %v), want (8080, nil)", port, err)
+func TestRunRejectsInvalidPort(t *testing.T) {
+	t.Setenv("PORT", "0")
+	if err := run(); err == nil || !strings.Contains(err.Error(), "PORT") {
+		t.Fatal("expected a PORT error before starting the server")
 	}
 }
 
-func TestCustomPort(t *testing.T) {
-	for value, want := range map[string]int{"1": 1, "18080": 18080, "65535": 65535} {
-		t.Setenv("PORT", value)
-		if port, err := portFromEnv(); err != nil || port != want {
-			t.Errorf("PORT=%q got (%d, %v), want (%d, nil)", value, port, err, want)
-		}
-	}
-}
-
-func TestInvalidPort(t *testing.T) {
-	for _, value := range []string{"", "0", "-1", "65536", "abc", " 8080", "1.5"} {
-		t.Setenv("PORT", value)
-		if _, err := portFromEnv(); err == nil {
-			t.Errorf("expected error for PORT=%q", value)
+func TestRoutesWithoutVoiceConfig(t *testing.T) {
+	cfg := config.Config{}
+	handler := routes(cfg, voice.NewRelay(cfg))
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/health/ready", 200},
+		{"POST", "/twilio/voice", 503},
+		{"GET", "/twilio/voice", 405},
+		{"GET", "/twilio/relay", 503},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.want {
+			t.Errorf("%s %s: got %d, want %d", tc.method, tc.path, rec.Code, tc.want)
 		}
 	}
 }

@@ -34,6 +34,84 @@ when unset and rejects empty values or anything outside the decimal range
 To use a different port, stop the first process and run
 `PORT=18080 go run ./cmd/gateway`. Use port 18080 in the curl command too.
 
+### Optional voice configuration
+
+The gateway reads its environment once at startup. Leave all four voice
+settings unset or empty to run health checks without credentials. If any
+has a value, startup requires the complete group.
+
+| Variable | Expected value |
+| --- | --- |
+| `TWILIO_ACCOUNT_SID` | `AC` followed by 32 hexadecimal digits |
+| `TWILIO_AUTH_TOKEN` | A nonblank token |
+| `TWILIO_PHONE_NUMBER` | E.164 format, starting with `+` and a nonzero digit, with 2–15 digits total |
+| `PUBLIC_BASE_URL` | An HTTPS URL with a hostname and no embedded credentials, such as `https://gateway.example.com` |
+
+These checks only validate format. They do not contact Twilio or enable calls.
+
+Use [.env.example](.env.example) as a reference. If you have a trusted,
+shell-compatible `.env` with `NAME=value` assignments, run the following
+from the repository root in Bash or Zsh. Sourcing executes shell code.
+The subshell keeps the exports local to this run.
+
+```sh
+(
+  set -a
+  . ./.env || exit 1
+  set +a
+  go run ./cmd/gateway
+)
+```
+
+Keep `.env` out of Git. On Render, set the voice variables in the web
+service’s **Environment** settings and use the `PORT` supplied by Render.
+See [operations](docs/operations.md#configuration) for deployment details.
+
+## Incoming voice webhook
+
+Set `PUBLIC_BASE_URL` to the public HTTPS origin, such as
+`https://gateway.example.com`. The gateway uses its host and optional port
+for both routes. Send form-encoded POST requests to `/twilio/voice`.
+The Twilio Go SDK verifies the signature against the public HTTPS URL,
+including the original query string, and the submitted form fields.
+The gateway ignores forwarded host and protocol headers.
+
+A valid request returns HTTP 200 with TwiML that instructs Twilio to
+connect to `wss://gateway.example.com/twilio/relay` and play a welcome
+greeting. The gateway handles the WebSocket upgrade on that path.
+
+Run `go test -v ./internal/voice -run TestVoiceWebhook` to exercise the signed
+request and rejection cases locally without contacting Twilio. With the
+gateway running on port 8080, try an unsigned request:
+
+```sh
+curl -i -d 'CallSid=synthetic' http://localhost:8080/twilio/voice
+```
+
+Expect 403 with voice settings or 503 without them. Other methods return
+405. For requests with a signature header, malformed or duplicate form
+fields return 400 and bodies over 64 KiB return 413.
+
+### ConversationRelay
+
+The gateway checks the signature on `GET /twilio/relay` before upgrading.
+Missing or invalid signatures return 403. Without voice settings, the route
+returns 503 and readiness remains available.
+
+Each socket must send a setup message with the configured account SID and
+unique active call and session IDs. Each nonblank final prompt receives
+`{"type":"text","token":"I heard you.","last":true}`. Partial prompts get
+no reply. An interrupt discards queued replies for the interrupted turn.
+
+Run a local simulation with synthetic events and no credentials:
+
+```sh
+go test -v ./internal/voice -run 'TestSignedVoiceToRelay|TestRelay'
+```
+
+Expect `PASS`. The tests exercise the signed webhook, TwiML and local
+WebSocket clients. They do not verify speech playback or Render routing.
+
 ## Run the gateway with Docker
 
 With Docker running and port 8080 free, run these commands from the repository root.
