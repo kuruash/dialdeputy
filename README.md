@@ -115,6 +115,18 @@ go test -v ./internal/voice -run 'TestSignedVoiceToRelay|TestRelay'
 Expect `PASS`. The tests exercise the signed webhook, TwiML and local
 WebSocket clients. They do not verify speech playback or Render routing.
 
+### Verify progressive delivery locally
+
+```sh
+go test -race -count=100 -timeout=90s -run '^TestStreaming' ./internal/voice
+```
+
+Expect `ok`. A test-only responder waits for the local WebSocket client to
+read the first fragment before generating the next one. These tests also
+check fragment boundaries across turns, concurrent calls, disconnects and
+cancellation while the output queue is full. The gateway still uses
+`FixedResponder` in production.
+
 ## Run the gateway with Docker
 
 With Docker running and port 8080 free, run these commands from the repository root.

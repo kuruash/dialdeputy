@@ -23,6 +23,7 @@ The gateway uses the official Twilio Go SDK for signature validation.
 | [internal/voice/relay_test.go](../internal/voice/relay_test.go) | Exercises the signed webhook-to-relay flow, isolation, error handling, interruption and shutdown using local sockets. |
 | [internal/voice/responder.go](../internal/voice/responder.go) | Defines the responder interface and the fixed reply injected by the gateway. |
 | [internal/voice/responder_test.go](../internal/voice/responder_test.go) | Checks exact input, turn numbering, output errors, isolation, interruption and shutdown. |
+| [internal/voice/streaming_test.go](../internal/voice/streaming_test.go) | Uses a test-only responder and local WebSockets to verify progressive delivery, ordering and caller isolation. Tests cancellation on disconnect and with a full output queue. |
 | `docs/` | Holds this guide, the [system architecture](architecture.md) and the [build checklist](build-checklist.md). |
 | [.env.example](../.env.example) | Lists the local port, optional voice settings and placeholders for later stages. |
 
