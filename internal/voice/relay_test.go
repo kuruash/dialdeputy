@@ -33,8 +33,13 @@ func relaySignature(target string) string {
 
 func localRelay(t *testing.T) (context.Context, *Relay, string) {
 	t.Helper()
+	return localRelayWithResponder(t, FixedResponder{})
+}
+
+func localRelayWithResponder(t *testing.T, responder Responder) (context.Context, *Relay, string) {
+	t.Helper()
 	cfg := webhookConfig()
-	relay := NewRelay(cfg)
+	relay := NewRelay(cfg, responder)
 	mux := http.NewServeMux()
 	mux.Handle(voicePath, NewVoiceWebhook(cfg))
 	mux.Handle(relayPath, relay)
@@ -226,8 +231,8 @@ func TestRelayIndependentSessions(t *testing.T) {
 func TestRelayInterruptDropsQueuedReply(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	r := NewRelay(webhookConfig())
-	s := &relaySession{pending: make(chan uint64, 8)}
+	r := NewRelay(webhookConfig(), FixedResponder{})
+	s := newRelaySession()
 	start := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		c, err := websocket.Accept(w, req, nil)
@@ -245,6 +250,7 @@ func TestRelayInterruptDropsQueuedReply(t *testing.T) {
 			}
 			s.write(ctx, c, r.stopping)
 		}()
+		go s.respond(ctx, r.responder)
 		r.read(ctx, c, s)
 		cancel()
 		<-done
@@ -254,18 +260,27 @@ func TestRelayInterruptDropsQueuedReply(t *testing.T) {
 	defer c.CloseNow()
 	send(t, ctx, c, setupMessage("1"))
 	send(t, ctx, c, finalPrompt)
-	send(t, ctx, c, `{"type":"interrupt"}`)
-	send(t, ctx, c, finalPrompt)
-	for len(s.pending) != 2 {
-		select {
-		case <-ctx.Done():
-			t.Fatal("expected two queued turns")
-		case <-time.After(time.Millisecond):
+	waitQueued := func(n int) {
+		t.Helper()
+		for len(s.pending) != n {
+			select {
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for queued reply")
+			case <-time.After(time.Millisecond):
+			}
 		}
 	}
-	if s.generation.Load() != 1 {
-		t.Fatal("interrupt did not advance turn")
+	waitQueued(1)
+	send(t, ctx, c, `{"type":"interrupt"}`)
+	send(t, ctx, c, finalPrompt)
+	waitQueued(2)
+	// Check the interrupted entry while the writer is still paused.
+	old, next := <-s.pending, <-s.pending
+	if old.ctx.Err() == nil || next.ctx.Err() != nil {
+		t.Fatal("expected only the old reply to be canceled")
 	}
+	s.pending <- old
+	s.pending <- next
 	close(start)
 	reply(t, ctx, c)
 	close(r.stopping)

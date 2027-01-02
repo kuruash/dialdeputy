@@ -37,7 +37,7 @@ func run() error {
 		return err
 	}
 
-	relay := voice.NewRelay(cfg)
+	relay := voice.NewRelay(cfg, voice.FixedResponder{})
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           routes(cfg, relay),
