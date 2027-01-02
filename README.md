@@ -99,12 +99,22 @@ Missing or invalid signatures return 403. Without voice settings, the route
 returns 503 and readiness remains available.
 
 Each socket must send a setup message with the configured account SID and
-unique active call and session IDs. Each nonblank final prompt receives
-`{"type":"text","token":"I heard you.","last":true}`. Partial prompts get
-no reply. The gateway injects a stateless `FixedResponder` into the relay.
-Each call numbers completed, nonblank prompts from 1 and passes the exact
-text to its responder. An interrupt cancels active work and discards queued
-replies. The current responder emits one complete message per turn.
+unique active call and session IDs. The gateway uses a stateless
+`FixedResponder` that emits `{"type":"text","token":"I heard you.","last":true}`.
+Each call numbers completed, nonblank prompts from 1 and passes their exact
+text to the responder. Partial and blank prompts leave the current turn alone.
+
+The TwiML sets `interruptible="speech"` and `reportInputDuringAgentSpeech="speech"`
+so Twilio can stop playback and report speech during a reply. An interrupt
+or a new completed prompt cancels the previous turn on the same socket.
+The relay rejects late output and skips canceled fragments awaiting delivery.
+Playback of audio already sent must be checked on a live call.
+
+Run the local interruption and TwiML checks with synthetic inputs:
+
+```sh
+go test -race -count=100 -timeout=120s -run 'Interrupt|TestVoiceWebhook$|TestStreamingCancelFullQueue' ./internal/voice
+```
 
 Run a local simulation with synthetic events and no credentials:
 
@@ -114,6 +124,18 @@ go test -v ./internal/voice -run 'TestSignedVoiceToRelay|TestRelay'
 
 Expect `PASS`. The tests exercise the signed webhook, TwiML and local
 WebSocket clients. They do not verify speech playback or Render routing.
+
+### Verify progressive delivery locally
+
+```sh
+go test -race -count=100 -timeout=90s -run '^TestStreaming' ./internal/voice
+```
+
+Expect `ok`. A test-only responder waits for the local WebSocket client to
+read the first fragment before generating the next one. These tests also
+check fragment boundaries across turns, concurrent calls, disconnects and
+cancellation while the output queue is full. The gateway still uses
+`FixedResponder` in production.
 
 ## Run the gateway with Docker
 

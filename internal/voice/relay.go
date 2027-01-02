@@ -79,10 +79,14 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer cancel()
 	s := newRelaySession()
 	var workers sync.WaitGroup
-	workers.Go(func() {
-		defer cancel()
-		s.respond(ctx, r.responder)
-	})
+	// Only the current turn can emit. A second worker lets it start while
+	// a canceled responder unwinds, without spawning unbounded goroutines.
+	for range 2 {
+		workers.Go(func() {
+			defer cancel()
+			s.respond(ctx, r.responder)
+		})
+	}
 	workers.Go(func() {
 		defer cancel()
 		s.write(ctx, conn, r.stopping)
@@ -137,14 +141,15 @@ type relayText struct {
 }
 
 type relaySession struct {
-	call, id string
-	turnID   uint64
-	turns    chan turn
-	pending  chan replyPart
+	call, id   string
+	turnID     uint64
+	cancelTurn context.CancelFunc
+	turns      chan turn
+	pending    chan replyPart
 }
 
 func newRelaySession() *relaySession {
-	return &relaySession{turns: make(chan turn, 8), pending: make(chan replyPart, 8)}
+	return &relaySession{turns: make(chan turn, 1), pending: make(chan replyPart, 8)}
 }
 
 type turn struct {
@@ -177,28 +182,36 @@ func (r *Relay) setup(s *relaySession, e relayEvent) bool {
 	return true
 }
 
-func (r *Relay) read(ctx context.Context, c *websocket.Conn, s *relaySession) websocket.StatusCode {
-	setupCtx, stop := context.WithTimeout(ctx, 10*time.Second)
-	defer stop()
-	for {
-		// Interrupting cancels active generation and invalidates queued text.
-		generation, cancel := context.WithCancel(ctx)
-		code := r.readGeneration(generation, setupCtx, c, s)
-		cancel()
-		if code != interrupted {
-			return code
-		}
+// The reader alone owns cancelTurn and turnID. Canceling a turn also
+// invalidates its queued fragments, even after Respond has returned.
+func (s *relaySession) interrupt() {
+	if s.cancelTurn != nil {
+		s.cancelTurn()
+		s.cancelTurn = nil
 	}
 }
 
-// interrupted is internal and is never sent as a WebSocket close code.
-const interrupted websocket.StatusCode = -1
-
-func (r *Relay) readGeneration(ctx, setupCtx context.Context, c *websocket.Conn, s *relaySession) websocket.StatusCode {
-	readCtx := ctx
-	if s.call == "" {
-		readCtx = setupCtx
+func (s *relaySession) startTurn(ctx context.Context, utterance string) {
+	s.interrupt()
+	// Only the newest prompt can still be valid. The reader is the sole
+	// sender, so removing a pending turn guarantees room for its replacement.
+	select {
+	case <-s.turns:
+	default:
 	}
+	s.turnID++
+	var turnCtx context.Context
+	turnCtx, s.cancelTurn = context.WithCancel(ctx)
+	select {
+	case s.turns <- turn{ctx: turnCtx, id: s.turnID, utterance: utterance}:
+	case <-ctx.Done():
+	}
+}
+
+func (r *Relay) read(ctx context.Context, c *websocket.Conn, s *relaySession) websocket.StatusCode {
+	readCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	defer s.interrupt()
 	for {
 		kind, data, err := c.Read(readCtx)
 		if err != nil {
@@ -216,6 +229,7 @@ func (r *Relay) readGeneration(ctx, setupCtx context.Context, c *websocket.Conn,
 				return websocket.StatusPolicyViolation
 			}
 			readCtx = ctx
+			stop()
 			continue
 		}
 		if s.call == "" || (e.CallSID != "" && e.CallSID != s.call) || (e.SessionID != "" && e.SessionID != s.id) || (e.AccountSID != "" && e.AccountSID != r.account) {
@@ -226,14 +240,9 @@ func (r *Relay) readGeneration(ctx, setupCtx context.Context, c *websocket.Conn,
 			if !e.Last || strings.TrimSpace(e.VoicePrompt) == "" {
 				continue
 			}
-			s.turnID++
-			select {
-			case s.turns <- turn{ctx: ctx, id: s.turnID, utterance: e.VoicePrompt}:
-			default:
-				return websocket.StatusTryAgainLater
-			}
+			s.startTurn(ctx, e.VoicePrompt)
 		case "interrupt":
-			return interrupted
+			s.interrupt()
 		case "error":
 			// Provider rejections can be nonfatal. Never echo or log their descriptions.
 			continue
@@ -244,7 +253,7 @@ func (r *Relay) readGeneration(ctx, setupCtx context.Context, c *websocket.Conn,
 	}
 }
 
-// Keep generation off the reader and serialize turns within this call.
+// A canceled responder may still be returning when the next turn starts.
 func (s *relaySession) respond(ctx context.Context, responder Responder) {
 	for {
 		select {

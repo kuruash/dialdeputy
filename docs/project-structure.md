@@ -19,10 +19,12 @@ The gateway uses the official Twilio Go SDK for signature validation.
 | [internal/voice/health_test.go](../internal/voice/health_test.go) | Checks status, headers, JSON and rejected methods using `httptest`. |
 | [internal/voice/webhooks.go](../internal/voice/webhooks.go) | Validates signed form requests and encodes ConversationRelay TwiML using the configured public host. |
 | [internal/voice/webhooks_test.go](../internal/voice/webhooks_test.go) | Signs synthetic requests locally and checks proxy handling, errors and XML output. |
-| [internal/voice/relay.go](../internal/voice/relay.go) | Authenticates upgrades, manages per-call sessions with coder/websocket, and coordinates the reader, response worker and writer. |
+| [internal/voice/relay.go](../internal/voice/relay.go) | Authenticates upgrades, manages per-call sessions with coder/websocket, and coordinates the reader, bounded response workers and serialized writer. |
 | [internal/voice/relay_test.go](../internal/voice/relay_test.go) | Exercises the signed webhook-to-relay flow, isolation, error handling, interruption and shutdown using local sockets. |
 | [internal/voice/responder.go](../internal/voice/responder.go) | Defines the responder interface and the fixed reply injected by the gateway. |
 | [internal/voice/responder_test.go](../internal/voice/responder_test.go) | Checks exact input, turn numbering, output errors, isolation, interruption and shutdown. |
+| [internal/voice/streaming_test.go](../internal/voice/streaming_test.go) | Uses a test-only responder and local WebSockets to verify progressive delivery, ordering and caller isolation. Tests cancellation on disconnect and with a full output queue. |
+| [internal/voice/interruption_test.go](../internal/voice/interruption_test.go) | Exercises mid-stream cancellation, replacement prompts, late output, caller isolation and disconnect cleanup. |
 | `docs/` | Holds this guide, the [system architecture](architecture.md) and the [build checklist](build-checklist.md). |
 | [.env.example](../.env.example) | Lists the local port, optional voice settings and placeholders for later stages. |
 

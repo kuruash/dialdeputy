@@ -2,8 +2,9 @@ package voice
 
 import "context"
 
-// Responder handles one utterance at a time per call. Implementations must
-// support concurrent calls, honor cancellation and never retain emit.
+// Responder handles one utterance per invocation. A new turn may start while
+// a canceled invocation returns. Support concurrent calls and turns, honor
+// cancellation promptly and never retain emit.
 // Turn IDs start at 1 per call. Emit text in order, marking the final piece
 // with last=true, and stop on the first error.
 type Responder interface {
