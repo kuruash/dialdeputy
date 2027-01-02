@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -20,6 +19,7 @@ import (
 
 // Relay tracks ownership of active call and session IDs, never their speech.
 type Relay struct {
+	responder Responder
 	host      string
 	account   string
 	validator client.RequestValidator
@@ -29,8 +29,8 @@ type Relay struct {
 	handlers  sync.WaitGroup
 }
 
-func NewRelay(cfg config.Config) *Relay {
-	r := &Relay{active: make(map[string]bool), stopping: make(chan struct{})}
+func NewRelay(cfg config.Config, responder Responder) *Relay {
+	r := &Relay{responder: responder, active: make(map[string]bool), stopping: make(chan struct{})}
 	if base, err := url.Parse(cfg.PublicBaseURL); err == nil && cfg.ValidateVoice() == nil {
 		r.host = base.Host
 		r.account = cfg.TwilioAccountSID
@@ -45,7 +45,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "method not allowed", 405)
 		return
 	}
-	if r.host == "" {
+	if r.host == "" || r.responder == nil {
 		http.Error(w, "voice unavailable", 503)
 		return
 	}
@@ -77,16 +77,19 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	conn.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	s := &relaySession{pending: make(chan uint64, 8)}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	s := newRelaySession()
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		defer cancel()
+		s.respond(ctx, r.responder)
+	})
+	workers.Go(func() {
 		defer cancel()
 		s.write(ctx, conn, r.stopping)
-	}()
+	})
 	code := r.read(ctx, conn, s)
 	cancel()
-	<-done
+	workers.Wait()
 	if s.call != "" {
 		r.mu.Lock()
 		delete(r.active, s.call)
@@ -134,9 +137,25 @@ type relayText struct {
 }
 
 type relaySession struct {
-	call, id   string
-	generation atomic.Uint64
-	pending    chan uint64
+	call, id string
+	turnID   uint64
+	turns    chan turn
+	pending  chan replyPart
+}
+
+func newRelaySession() *relaySession {
+	return &relaySession{turns: make(chan turn, 8), pending: make(chan replyPart, 8)}
+}
+
+type turn struct {
+	ctx       context.Context
+	id        uint64
+	utterance string
+}
+
+type replyPart struct {
+	ctx     context.Context
+	message relayText
 }
 
 var (
@@ -161,7 +180,25 @@ func (r *Relay) setup(s *relaySession, e relayEvent) bool {
 func (r *Relay) read(ctx context.Context, c *websocket.Conn, s *relaySession) websocket.StatusCode {
 	setupCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
-	readCtx := setupCtx
+	for {
+		// Interrupting cancels active generation and invalidates queued text.
+		generation, cancel := context.WithCancel(ctx)
+		code := r.readGeneration(generation, setupCtx, c, s)
+		cancel()
+		if code != interrupted {
+			return code
+		}
+	}
+}
+
+// interrupted is internal and is never sent as a WebSocket close code.
+const interrupted websocket.StatusCode = -1
+
+func (r *Relay) readGeneration(ctx, setupCtx context.Context, c *websocket.Conn, s *relaySession) websocket.StatusCode {
+	readCtx := ctx
+	if s.call == "" {
+		readCtx = setupCtx
+	}
 	for {
 		kind, data, err := c.Read(readCtx)
 		if err != nil {
@@ -179,7 +216,6 @@ func (r *Relay) read(ctx context.Context, c *websocket.Conn, s *relaySession) we
 				return websocket.StatusPolicyViolation
 			}
 			readCtx = ctx
-			stop()
 			continue
 		}
 		if s.call == "" || (e.CallSID != "" && e.CallSID != s.call) || (e.SessionID != "" && e.SessionID != s.id) || (e.AccountSID != "" && e.AccountSID != r.account) {
@@ -190,19 +226,53 @@ func (r *Relay) read(ctx context.Context, c *websocket.Conn, s *relaySession) we
 			if !e.Last || strings.TrimSpace(e.VoicePrompt) == "" {
 				continue
 			}
+			s.turnID++
 			select {
-			case s.pending <- s.generation.Load():
+			case s.turns <- turn{ctx: ctx, id: s.turnID, utterance: e.VoicePrompt}:
 			default:
 				return websocket.StatusTryAgainLater
 			}
 		case "interrupt":
-			s.generation.Add(1)
+			return interrupted
 		case "error":
 			// Provider rejections can be nonfatal. Never echo or log their descriptions.
 			continue
 		default:
 			// Ignore optional events such as DTMF and future provider extensions.
 			continue
+		}
+	}
+}
+
+// Keep generation off the reader and serialize turns within this call.
+func (s *relaySession) respond(ctx context.Context, responder Responder) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case t := <-s.turns:
+			if t.ctx.Err() != nil {
+				continue
+			}
+			turnCtx, cancel := context.WithCancel(t.ctx)
+			err := responder.Respond(turnCtx, t.id, t.utterance, func(text string, last bool) error {
+				if err := turnCtx.Err(); err != nil {
+					return err
+				}
+				// Queued text survives successful completion, but not interruption.
+				part := replyPart{ctx: t.ctx, message: relayText{Type: "text", Token: text, Last: last}}
+				select {
+				case s.pending <- part:
+					return nil
+				case <-turnCtx.Done():
+					return turnCtx.Err()
+				}
+			})
+			cancel()
+			if err != nil && t.ctx.Err() == nil {
+				// End the session without exposing provider errors.
+				return
+			}
 		}
 	}
 }
@@ -215,13 +285,13 @@ func (s *relaySession) write(ctx context.Context, c *websocket.Conn, stopping <-
 		case <-stopping:
 			_ = c.Close(websocket.StatusGoingAway, "gateway shutting down")
 			return
-		case generation := <-s.pending:
+		case part := <-s.pending:
 			// Interrupts invalidate queued replies. Twilio stops audio already sent.
-			if ctx.Err() != nil || generation != s.generation.Load() {
+			if ctx.Err() != nil || part.ctx.Err() != nil {
 				continue
 			}
 			writeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			err := wsjson.Write(writeCtx, c, relayText{Type: "text", Token: "I heard you.", Last: true})
+			err := wsjson.Write(writeCtx, c, part.message)
 			cancel()
 			if err != nil {
 				return

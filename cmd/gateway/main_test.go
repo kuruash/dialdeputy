@@ -18,7 +18,7 @@ func TestRunRejectsInvalidPort(t *testing.T) {
 
 func TestRoutesWithoutVoiceConfig(t *testing.T) {
 	cfg := config.Config{}
-	handler := routes(cfg, voice.NewRelay(cfg))
+	handler := routes(cfg, voice.NewRelay(cfg, voice.FixedResponder{}))
 	for _, tc := range []struct {
 		method, path string
 		want         int

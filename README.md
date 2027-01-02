@@ -101,7 +101,10 @@ returns 503 and readiness remains available.
 Each socket must send a setup message with the configured account SID and
 unique active call and session IDs. Each nonblank final prompt receives
 `{"type":"text","token":"I heard you.","last":true}`. Partial prompts get
-no reply. An interrupt discards queued replies for the interrupted turn.
+no reply. The gateway injects a stateless `FixedResponder` into the relay.
+Each call numbers completed, nonblank prompts from 1 and passes the exact
+text to its responder. An interrupt cancels active work and discards queued
+replies. The current responder emits one complete message per turn.
 
 Run a local simulation with synthetic events and no credentials:
 
