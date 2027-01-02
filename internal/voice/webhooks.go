@@ -17,8 +17,10 @@ type voiceResponse struct {
 }
 
 type conversationRelay struct {
-	URL      string `xml:"url,attr"`
-	Greeting string `xml:"welcomeGreeting,attr"`
+	URL                          string `xml:"url,attr"`
+	Greeting                     string `xml:"welcomeGreeting,attr"`
+	Interruptible                string `xml:"interruptible,attr"`
+	ReportInputDuringAgentSpeech string `xml:"reportInputDuringAgentSpeech,attr"`
 }
 
 // NewVoiceWebhook uses the configured public host even behind a TLS proxy.
@@ -66,8 +68,10 @@ func NewVoiceWebhook(cfg config.Config) http.HandlerFunc {
 			return
 		}
 		response := voiceResponse{Relay: conversationRelay{
-			URL:      "wss://" + base.Host + "/twilio/relay",
-			Greeting: "Welcome to DialDeputy. How can I help you today?",
+			URL:                          "wss://" + base.Host + "/twilio/relay",
+			Interruptible:                "speech",
+			ReportInputDuringAgentSpeech: "speech",
+			Greeting:                     "Welcome to DialDeputy. How can I help you today?",
 		}}
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		if err := xml.NewEncoder(w).Encode(response); err != nil {

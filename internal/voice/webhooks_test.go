@@ -53,12 +53,17 @@ func TestVoiceWebhook(t *testing.T) {
 		var response struct {
 			XMLName xml.Name `xml:"Response"`
 			Relay   struct {
-				URL      string `xml:"url,attr"`
-				Greeting string `xml:"welcomeGreeting,attr"`
+				URL                          string `xml:"url,attr"`
+				Greeting                     string `xml:"welcomeGreeting,attr"`
+				Interruptible                string `xml:"interruptible,attr"`
+				ReportInputDuringAgentSpeech string `xml:"reportInputDuringAgentSpeech,attr"`
 			} `xml:"Connect>ConversationRelay"`
 		}
 		if err := xml.Unmarshal(rec.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
+		}
+		if response.Relay.Interruptible != "speech" || response.Relay.ReportInputDuringAgentSpeech != "speech" {
+			t.Fatal("expected speech interruption and speech reporting during playback")
 		}
 		if response.Relay.URL != "wss://gateway.example.com/twilio/relay" || strings.TrimSpace(response.Relay.Greeting) == "" {
 			t.Fatal("invalid relay URL or missing greeting")

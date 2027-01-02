@@ -231,7 +231,22 @@ func TestRelayIndependentSessions(t *testing.T) {
 func TestRelayInterruptDropsQueuedReply(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	r := NewRelay(webhookConfig(), FixedResponder{})
+	release := make(chan struct{})
+	close(release)
+	queued := make(chan uint64, 2)
+	stream := fakeStream{"old", release, []string{" stale", " final"}}
+	r := NewRelay(webhookConfig(), testResponder(func(ctx context.Context, id uint64, text string, emit func(string, bool) error) error {
+		var err error
+		if id == 1 {
+			err = stream.Respond(ctx, id, text, emit)
+		} else {
+			err = emit("fresh", true)
+		}
+		if err == nil {
+			queued <- id
+		}
+		return err
+	}))
 	s := newRelaySession()
 	start := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -260,29 +275,26 @@ func TestRelayInterruptDropsQueuedReply(t *testing.T) {
 	defer c.CloseNow()
 	send(t, ctx, c, setupMessage("1"))
 	send(t, ctx, c, finalPrompt)
-	waitQueued := func(n int) {
+	waitQueued := func(want uint64) {
 		t.Helper()
-		for len(s.pending) != n {
-			select {
-			case <-ctx.Done():
-				t.Fatal("timed out waiting for queued reply")
-			case <-time.After(time.Millisecond):
+		select {
+		case id := <-queued:
+			if id != want {
+				t.Fatal("unexpected queued turn")
 			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for queued reply")
 		}
 	}
 	waitQueued(1)
-	send(t, ctx, c, `{"type":"interrupt"}`)
+	send(t, ctx, c, interruptEvent)
 	send(t, ctx, c, finalPrompt)
 	waitQueued(2)
-	// Check the interrupted entry while the writer is still paused.
-	old, next := <-s.pending, <-s.pending
-	if old.ctx.Err() == nil || next.ctx.Err() != nil {
-		t.Fatal("expected only the old reply to be canceled")
+	if len(s.pending) != 4 {
+		t.Fatal("expected three stale fragments and one fresh reply")
 	}
-	s.pending <- old
-	s.pending <- next
 	close(start)
-	reply(t, ctx, c)
+	expectFragment(t, ctx, c, "fresh", true)
 	close(r.stopping)
 	expectClose(t, ctx, c, websocket.StatusGoingAway)
 }

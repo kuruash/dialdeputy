@@ -55,8 +55,7 @@ func TestRelayResponderInputs(t *testing.T) {
 	send(t, ctx, c, `{"type":"prompt","last":true,"voicePrompt":"  \t "}`)
 	for range 2 {
 		send(t, ctx, c, `{"type":"prompt","last":true,"voicePrompt":"  synthetic, café!\t"}`)
-	}
-	for range 2 {
+		// Finish each turn here. Overlapping prompts supersede earlier replies.
 		var msg relayText
 		if wsjson.Read(ctx, c, &msg) != nil || msg != (relayText{Type: "text", Token: "accepted", Last: true}) {
 			t.Fatal("expected injected response")
